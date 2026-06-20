@@ -170,7 +170,7 @@ label{font-size:12px;color:var(--text2);margin-bottom:3px;display:block}
 
 /* Mobile nav */
 .mobile-nav{display:none;border-top:0.5px solid var(--border);background:var(--bg);flex-shrink:0}
-.mobile-nav-inner{display:grid;grid-template-columns:repeat(4,1fr)}
+.mobile-nav-inner{display:grid;grid-template-columns:repeat(5,1fr)}
 .mnav-item{display:flex;flex-direction:column;align-items:center;padding:8px 4px 6px;font-size:11px;color:var(--text2);cursor:pointer;border:none;background:none;gap:3px;width:100%}
 .mnav-item i{font-size:20px}.mnav-item.on{color:var(--text);font-weight:500}
 
@@ -414,6 +414,7 @@ label{font-size:12px;color:var(--text2);margin-bottom:3px;display:block}
         <button class="mnav-item" id="mn-list" onclick="sw('list',null);setMnav('list')"><i class="ti ti-list"></i>สินค้า</button>
         <button class="mnav-item" id="mn-add" onclick="sw('add',null);setMnav('add')"><i class="ti ti-plus"></i>เพิ่ม</button>
         <button class="mnav-item" id="mn-calc" onclick="sw('calc',null);setMnav('calc')"><i class="ti ti-calculator"></i>คำนวณ</button>
+        <button class="mnav-item" id="mn-settings" onclick="sw('settings',null);setMnav('settings')"><i class="ti ti-settings"></i>ตั้งค่า</button>
       </div>
     </nav>
   </div>
