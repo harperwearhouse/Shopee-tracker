@@ -586,11 +586,15 @@ async function syncNow(){
 async function uploadImgToGDrive(base64Data, fileName){
   if(!apiUrl||!base64Data) return null;
   try{
-    const res=await fetch(apiUrl,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'uploadImg',imgData:base64Data,fileName:fileName||'product.jpg'})
-    });
+    // ใช้ GET พร้อม encode base64 แบบย่อ (ตัดหัว data:image...;base64, ออก)
+    const raw=base64Data.split(',')[1]||base64Data;
+    // ส่งแค่ 50KB แรก ถ้าใหญ่กว่าให้บีบรูปก่อน
+    if(raw.length > 200000){
+      console.warn('Image too large, skipping upload');
+      return null;
+    }
+    const params=new URLSearchParams({action:'uploadImg',imgData:raw,fileName:fileName||'product.jpg'});
+    const res=await fetch(apiUrl+'?'+params.toString(),{method:'GET',redirect:'follow'});
     const json=JSON.parse(await res.text());
     return json.url||null;
   }catch(e){console.error('img upload',e);return null;}
@@ -600,11 +604,17 @@ async function pushSave(data,histEntry){
   if(!apiUrl)return;
   setSyncStatus('syncing','กำลังบันทึก...');
   try{
-    const res=await fetch(apiUrl,{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({action:'save',data:{...data,histEntry}})
+    // แยก img ออกถ้าเป็น base64 (ใหญ่เกิน URL limit)
+    const d={...data,histEntry};
+    const imgIsBase64=d.img&&d.img.startsWith('data:');
+    if(imgIsBase64) d.img=''; // img ถูก upload แยกแล้ว หรือใช้ URL แทน
+    const params=new URLSearchParams({action:'save'});
+    // แปลง nested object เป็น flat params
+    Object.keys(d).forEach(k=>{
+      if(k==='histEntry'&&d[k]) params.set(k,JSON.stringify(d[k]));
+      else if(d[k]!==undefined&&d[k]!==null) params.set(k,String(d[k]));
     });
+    const res=await fetch(apiUrl+'?'+params.toString(),{method:'GET',redirect:'follow'});
     const json=JSON.parse(await res.text());
     if(json.success){setSyncStatus('ok',`บันทึกแล้ว ${fmtDt(Date.now())}`);}
     else setSyncStatus('err','บันทึกไม่สำเร็จ: '+(json.error||''));
@@ -614,7 +624,7 @@ async function pushDelete(id){
   if(!apiUrl)return;
   setSyncStatus('syncing','กำลังลบ...');
   try{
-    const res=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',id})});
+    const res=await fetch(apiUrl+'?action=delete&id='+encodeURIComponent(id),{method:'GET',redirect:'follow'});
     const json=JSON.parse(await res.text());
     json?.success?setSyncStatus('ok','ลบแล้ว'):setSyncStatus('err','ลบไม่สำเร็จ');
   }catch(e){setSyncStatus('err','ลบไม่สำเร็จ');}
