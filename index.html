@@ -243,7 +243,7 @@ label{font-size:12px;color:var(--text2);margin-bottom:3px;display:block}
                 <img id="a-img-preview" class="img-preview" src="" alt="preview">
                 <div class="img-upload-hint" id="a-img-hint">
                   <i class="ti ti-cloud-upload"></i>
-                  <span>คลิกเพื่ออัปโหลดรูปภาพ</span>
+                  <span id="a-img-hint-text">คลิกเพื่ออัปโหลดรูปภาพ</span>
                   <span style="font-size:11px">JPG, PNG (แนะนำขนาด 500×500)</span>
                 </div>
                 <input type="file" id="a-img-file" accept="image/*" style="display:none" onchange="previewImg('a')">
@@ -500,17 +500,20 @@ function previewImg(prefix){
   const file=input.files[0];if(!file)return;
   const reader=new FileReader();
   reader.onload=e=>{
-    const url=e.target.result;
+    const b64=e.target.result;
+    // แสดง preview
     if(prefix==='a'){
-      document.getElementById('a-img-preview').src=url;
+      document.getElementById('a-img-preview').src=b64;
       document.getElementById('a-img-preview').style.display='block';
       document.getElementById('a-img-hint').style.display='none';
-      document.getElementById('a-img-url').value='[base64]';
-      window._aImgData=url;
+      document.getElementById('a-img-hint-text').textContent='📷 รูปพร้อมอัปโหลด (จะบันทึกตอนกดเพิ่มสินค้า)';
     } else {
-      showEditImg(url);
-      window._eImgData=url;
+      showEditImg(b64);
     }
+    // เก็บ base64 ชั่วคราวในหน่วยความจำ
+    window['_'+prefix+'ImgBase64']=b64;
+    window['_'+prefix+'ImgName']=file.name;
+    window['_'+prefix+'ImgData']=null; // reset URL
   };
   reader.readAsDataURL(file);
 }
@@ -543,6 +546,8 @@ function clearImg(prefix){
     document.getElementById('a-img-hint').style.display='flex';
     document.getElementById('a-img-url').value='';
     window._aImgData=null;
+  window._aImgBase64=null;
+  window._aImgName=null;
   }
 }
 
@@ -578,18 +583,41 @@ async function syncNow(){
     if(curTab==='list')renderList();
   }finally{document.getElementById('sync-btn').disabled=false;}
 }
+async function uploadImgToGDrive(base64Data, fileName){
+  if(!apiUrl||!base64Data) return null;
+  try{
+    const res=await fetch(apiUrl,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'uploadImg',imgData:base64Data,fileName:fileName||'product.jpg'})
+    });
+    const json=JSON.parse(await res.text());
+    return json.url||null;
+  }catch(e){console.error('img upload',e);return null;}
+}
+
 async function pushSave(data,histEntry){
   if(!apiUrl)return;
   setSyncStatus('syncing','กำลังบันทึก...');
-  const res=await apiCall({action:'save'},{action:'save',data:{...data,histEntry}});
-  if(res?.success){setSyncStatus('ok',`บันทึกแล้ว ${fmtDt(Date.now())}`);}
-  else setSyncStatus('err','บันทึกไม่สำเร็จ');
+  try{
+    const res=await fetch(apiUrl,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({action:'save',data:{...data,histEntry}})
+    });
+    const json=JSON.parse(await res.text());
+    if(json.success){setSyncStatus('ok',`บันทึกแล้ว ${fmtDt(Date.now())}`);}
+    else setSyncStatus('err','บันทึกไม่สำเร็จ: '+(json.error||''));
+  }catch(e){setSyncStatus('err','บันทึกไม่สำเร็จ: '+e.message);}
 }
 async function pushDelete(id){
   if(!apiUrl)return;
   setSyncStatus('syncing','กำลังลบ...');
-  const res=await apiCall({action:'delete'},{action:'delete',id});
-  res?.success?setSyncStatus('ok','ลบแล้ว'):setSyncStatus('err','ลบไม่สำเร็จ');
+  try{
+    const res=await fetch(apiUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',id})});
+    const json=JSON.parse(await res.text());
+    json?.success?setSyncStatus('ok','ลบแล้ว'):setSyncStatus('err','ลบไม่สำเร็จ');
+  }catch(e){setSyncStatus('err','ลบไม่สำเร็จ');}
 }
 async function loadHistory(prodId){
   if(!apiUrl)return[];
@@ -759,7 +787,15 @@ async function saveEdit(){
   const histEntry=changed?{ts:new Date().toISOString(),cost:nc,price:rec,note:note+(ns!==p.stock?` (สต็อก ${p.stock||0}→${ns})`:'')}:null;
   p.src=document.getElementById('e-src').value;
   p.sku=document.getElementById('e-sku').value.trim();
-  p.img=window._eImgData||document.getElementById('e-img-url').value.trim()||p.img||'';
+  // อัปโหลดรูปใหม่ถ้ามี
+  let newImgVal=document.getElementById('e-img-url').value.trim()||p.img||'';
+  if(window._eImgBase64&&apiUrl){
+    setSyncStatus('syncing','กำลังอัปโหลดรูป...');
+    const uploadedUrl=await uploadImgToGDrive(window._eImgBase64, window._eImgName||'product.jpg');
+    if(uploadedUrl) newImgVal=uploadedUrl;
+    window._eImgBase64=null;
+  }
+  p.img=newImgVal;
   p.cost=nc;p.price=rec;p.stock=ns;
   localStorage.setItem(LS_CACHE,JSON.stringify({ts:Date.now(),prods}));
   closeEdit();
@@ -820,6 +856,8 @@ function clrAdd(){
   document.getElementById('a-img-preview').style.display='none';
   document.getElementById('a-img-hint').style.display='flex';
   window._aImgData=null;
+  window._aImgBase64=null;
+  window._aImgName=null;
 }
 async function saveAdd(){
   const name=document.getElementById('a-name').value.trim();
@@ -830,7 +868,14 @@ async function saveAdd(){
   const margin=parseFloat(document.getElementById('a-margin').value)||30;
   const tx=parseFloat(document.getElementById('a-pay').value)||3;
   const rec=calcSell(cost,pack,margin,tx)||Math.ceil(cost*1.4);
-  const imgVal=window._aImgData||document.getElementById('a-img-url').value.trim()||'';
+  // อัปโหลดรูปไป Google Drive ก่อนบันทึก
+  let imgVal=document.getElementById('a-img-url').value.trim()||'';
+  if(window._aImgBase64&&apiUrl){
+    setSyncStatus('syncing','กำลังอัปโหลดรูป...');
+    const uploadedUrl=await uploadImgToGDrive(window._aImgBase64, window._aImgName||'product.jpg');
+    if(uploadedUrl) imgVal=uploadedUrl;
+    window._aImgBase64=null;
+  }
   const newProd={id:Date.now().toString(),name,src:document.getElementById('a-src').value,cat:document.getElementById('a-cat').value,bc:document.getElementById('a-bc').value.trim(),sku:document.getElementById('a-sku').value.trim(),img:imgVal,cost,price:rec,pack,margin,txPct:tx,stock:parseInt(document.getElementById('a-stock').value)||0};
   prods.push(newProd);
   localStorage.setItem(LS_CACHE,JSON.stringify({ts:Date.now(),prods}));
